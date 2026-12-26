@@ -36,7 +36,7 @@ func TestRepositoryBoundary(t *testing.T) {
 
 func TestModuleAndImportBoundary(t *testing.T) {
 	mod := string(read(t, "go.mod"))
-	for _, s := range []string{"module github.com/sessionbus/opencode-kilo", "github.com/sessionbus/peer-common v0.0.0-20261226115834-39758a00aa73\n", "github.com/antst/sessionbus/bus/sdk/go v0.5.17-0.20261226121051-2bd87143bc51\n"} {
+	for _, s := range []string{"module github.com/sessionbus/opencode-kilo", "github.com/sessionbus/peer-common v0.0.0-20261226133025-a2f50ba45947\n", "github.com/antst/sessionbus/bus/sdk/go v0.5.17-0.20261226121051-2bd87143bc51\n"} {
 		if !strings.Contains(mod, s) {
 			t.Errorf("missing module binding %q", s)
 		}
