@@ -6,7 +6,7 @@ description: Discover and message Sessionbus peers, trace direct child traffic, 
 # Sessionbus
 
 Use the native `sessionbus` tool with exactly `{action, arguments}`. The actions
-are list, send, describe, spawn, trace, run, start, status, wait, ack, interrupt,
+are list, send, describe, models, spawn, trace, run, start, status, wait, ack, interrupt,
 close, forget, transfer.offer, transfer.request, transfer.accept, transfer.cancel
 and transfer.status. Follow the advertised schema; do not invent convenience methods,
 shell substitutes, another transport or a native delegation tool to repair a
@@ -108,6 +108,10 @@ The setting applies only to later traffic, is not persisted, and supplies no
 history, replay, Run events, lane lifecycle events or native model content.
 
 ## Choose independent lane policies
+
+Use the Sessionbus `models` action with `product` and optional `host`
+to get the model IDs for a fresh lane. If the returned state is `available`,
+pass a returned ID unchanged as `open.model` when spawning on that host.
 
 Fresh lanes default to persistent:false and auto_close_ms:60000. Persistence
 controls owner-exit cleanup. Auto-close starts after a native
