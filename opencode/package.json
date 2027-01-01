@@ -35,6 +35,6 @@
     "directory": "opencode"
   },
   "dependencies": {
-    "@sessionbus/kit": "0.5.16"
+    "@sessionbus/kit": "0.5.17"
   }
 }
