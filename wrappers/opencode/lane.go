@@ -71,6 +71,8 @@ type laneHost interface {
 	// start returns a client for the native server. Losing that server ends the
 	// lane's event stream, which ends the lane.
 	start(ctx context.Context, cwd, tools string) (*nativeClient, error)
+	// waitForPlugin checks native plugin readiness before a session is opened.
+	waitForPlugin(ctx context.Context, client *nativeClient) error
 	// bind lets the session's Sessionbus tool reach the lane's endpoint before
 	// each Run.
 	bind(ctx context.Context, client *nativeClient, session, tools string) error
@@ -242,6 +244,9 @@ func (l *Lane) Open(ctx context.Context, request kit.OpenRequest) (result kit.Op
 	case <-l.connected:
 	case <-startup.Done():
 		return result, context.Cause(startup)
+	}
+	if err = l.host.waitForPlugin(startup, client); err != nil {
+		return result, err
 	}
 	session, err := l.openSession(startup, client, request.ResumeSessionID, title, cwd, options)
 	if err != nil {

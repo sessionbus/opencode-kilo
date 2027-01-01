@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // The lane ensures the user's service with native's own `service start`,
@@ -74,5 +76,54 @@ func TestServiceHostEnsuresAndReadsTheRegistration(t *testing.T) {
 	register(service.URL, "1.18.34")
 	if _, err := h.start(context.Background(), "/work/dir", ""); err == nil || !strings.Contains(err.Error(), "not OpenCode v2") {
 		t.Fatalf("v1 service: %v", err)
+	}
+}
+
+func TestServiceHostWaitsForThePluginInTheLaneLocation(t *testing.T) {
+	var reads atomic.Int32
+	service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/plugin" || r.URL.Query().Get("location[directory]") != "/work/dir" {
+			t.Errorf("unexpected inventory request: %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if reads.Add(1) == 1 {
+			_, _ = w.Write([]byte(`{"location":{"directory":"/work/dir"},"data":[{"id":"other","state":{"status":"active"}}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"location":{"directory":"/work/dir"},"data":[{"id":"sessionbus","state":{"status":"active"}}]}`))
+	}))
+	defer service.Close()
+	client := &nativeClient{base: service.URL, http: service.Client()}
+	host := &serviceHost{cwd: "/work/dir"}
+	if err := host.waitForPlugin(t.Context(), client); err != nil {
+		t.Fatal(err)
+	}
+	if reads.Load() != 2 {
+		t.Fatalf("expected the unrelated plugin to leave startup pending, read %d inventories", reads.Load())
+	}
+}
+
+func TestServiceHostStopsWaitingWhenThePluginDoesNotActivate(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply, wantError string
+	}{
+		{"failed", `{"location":{"directory":"/work/dir"},"data":[{"id":"sessionbus","state":{"status":"failed"}}]}`, "failed to activate"},
+		{"wrong location", `{"location":{"directory":"/other"},"data":[{"id":"sessionbus","state":{"status":"active"}}]}`, "different location"},
+		{"pending", `{"location":{"directory":"/work/dir"},"data":[]}`, "context deadline exceeded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			service := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(tc.reply))
+			}))
+			defer service.Close()
+			client := &nativeClient{base: service.URL, http: service.Client()}
+			host := &serviceHost{cwd: "/work/dir"}
+			ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
+			defer cancel()
+			if err := host.waitForPlugin(ctx, client); err == nil || !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("waitForPlugin: %v", err)
+			}
+		})
 	}
 }
