@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: MIT
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
-import { Peer } from "@sessionbus/kit";
+import { Connection, Peer } from "@sessionbus/kit";
 import { createServer } from "./server.mjs";
 import { createTui } from "./tui.mjs";
 
@@ -52,6 +57,47 @@ function fakePeers() {
   };
   return { peers, peer };
 }
+
+test("server: model discovery and list use the same real kit connection", { timeout: 5000 }, async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "opencode-models-"));
+  const socket = path.join(directory, "bus");
+  const query = { product: "fixture-worker", host: "test-host" };
+  const catalog = { ...query, state: "available", models: ["provider/selected-model"] };
+  const methods = [];
+  let connection;
+  const listener = net.createServer((stream) => {
+    connection = new Connection(stream, false, (request) => {
+      methods.push(request.method);
+      if (request.method === "session.hello") {
+        return connection.result(request, { capabilities: ["lane-models/1"] });
+      }
+      if (request.method === "lane.models") {
+        assert.deepEqual(request.params, query);
+        return connection.result(request, catalog);
+      }
+      assert.equal(request.method, "session.list");
+      return connection.result(request, { sessions: [] });
+    });
+  });
+  listener.listen(socket);
+  await once(listener, "listening");
+  let dispose;
+  t.after(async () => {
+    await dispose?.();
+    connection?.close();
+    await new Promise((resolve) => listener.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+  const ctx = serverContext(t);
+  dispose = await createServer()(ctx);
+  const sessionID = "ses_models";
+  await ctx.handlers.activate({ sessionID, socket, groups: ["team"] });
+  const result = await ctx.tool.added.execute({ action: "models", arguments: query }, { sessionID });
+  assert.deepEqual(JSON.parse(result.content), catalog);
+  const later = await ctx.tool.added.execute({ action: "list", arguments: {} }, { sessionID });
+  assert.deepEqual(JSON.parse(later.content), { sessions: [] });
+  assert.deepEqual(methods, ["session.hello", "lane.models", "session.list"]);
+});
 
 test("server: activate is idempotent, names the peer and delivers as one native steer prompt", async (t) => {
   const { peers, peer } = fakePeers();

@@ -44,10 +44,16 @@ function own(t, env, options, deliver = async () => ({ disposition: "written" })
   return peer;
 }
 
-test("spawn and resume retain response trace through actual kit and native tool", { timeout: 5000 }, async (t) => {
+test("native tool preserves spawn trace and model discovery through the actual kit", { timeout: 5000 }, async (t) => {
   let expected;
+  const query = { product: "fixture-worker", host: "test-host" };
+  const catalog = { ...query, state: "available", models: ["provider/selected-model"] };
   const env = await fixture(t, (connection, request) => {
-    if (request.method === "session.hello") return connection.result(request, {});
+    if (request.method === "session.hello") return connection.result(request, { capabilities: ["lane-models/1"] });
+    if (request.method === "lane.models") {
+      assert.deepEqual(request.params, query);
+      return connection.result(request, catalog);
+    }
     assert.equal(request.method, "lane.spawn");
     // Raw wire response also proves the kit's inbound schema accepts trace.
     connection.stream.write(JSON.stringify({jsonrpc:"2.0", id:request.id, result:expected}) + "\n");
@@ -59,6 +65,9 @@ test("spawn and resume retain response trace through actual kit and native tool"
   await endpoint.ready();
   const hooks = await createServer({SESSIONBUS_LANE_SOCKET:endpointPath})();
   t.after(() => hooks.dispose());
+  const models = await hooks.tool.sessionbus.execute({ action: "models", arguments: query },
+    { sessionID: identity.session_id, messageID: "msg_models_fixture" });
+  assert.deepEqual(JSON.parse(models), catalog);
   for (const trace of [undefined, "off", "events", "content"]) {
     for (const args of [{name:"child", product:"fixture-worker", open:{}}, {resume_session_id:"child@local"}]) {
       expected = {session_id:"child@local", policy:{persistent:false, auto_close_ms:60000, notify:true, ...(trace === undefined ? {} : {trace})}};
