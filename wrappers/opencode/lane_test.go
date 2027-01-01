@@ -179,14 +179,20 @@ func breakResponse(w http.ResponseWriter) {
 }
 
 type fakeHost struct {
-	client  *nativeClient
-	mu      sync.Mutex
-	bindErr error
-	binds   int
+	client   *nativeClient
+	mu       sync.Mutex
+	readyErr error
+	bindErr  error
+	binds    int
 }
 
 func (h *fakeHost) start(context.Context, string, string) (*nativeClient, error) {
 	return h.client, nil
+}
+func (h *fakeHost) waitForPlugin(context.Context, *nativeClient) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.readyErr
 }
 func (h *fakeHost) bind(context.Context, *nativeClient, string, string) error {
 	h.mu.Lock()
@@ -402,6 +408,23 @@ func TestLaneOpenRequiresTheSessionbusBinding(t *testing.T) {
 	defer g.host.mu.Unlock()
 	if g.host.binds != 1 {
 		t.Fatalf("binds at Open = %d", g.host.binds)
+	}
+}
+
+func TestLaneOpenDoesNotCreateSessionWhenPluginIsUnavailable(t *testing.T) {
+	f := newUnopenedLaneFixture(t, nil)
+	f.host.mu.Lock()
+	f.host.readyErr = errors.New("OpenCode Sessionbus plugin failed to activate")
+	f.host.mu.Unlock()
+	if frame := f.open(t, kit.OpenOptions{}, ""); frame.Error == nil {
+		t.Fatal("Open succeeded without the plugin")
+	}
+	f.native.mu.Lock()
+	defer f.native.mu.Unlock()
+	f.host.mu.Lock()
+	defer f.host.mu.Unlock()
+	if len(f.native.created) != 0 || f.host.binds != 0 {
+		t.Fatalf("Open created %d native sessions and tried %d bindings", len(f.native.created), f.host.binds)
 	}
 }
 

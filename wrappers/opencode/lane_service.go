@@ -68,6 +68,51 @@ func (h *serviceHost) start(ctx context.Context, cwd, _ string) (*nativeClient, 
 	return &nativeClient{base: strings.TrimRight(started, "/"), auth: auth, http: &http.Client{Timeout: 30 * time.Second}}, nil
 }
 
+// waitForPlugin waits for setup to finish in the location the lane will bind.
+// A cold shared service can answer requests before its plugins have activated.
+func (h *serviceHost) waitForPlugin(ctx context.Context, client *nativeClient) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+	path := "/api/plugin?" + url.Values{"location[directory]": {h.cwd}}.Encode()
+	for {
+		var inventory struct {
+			Location struct {
+				Directory string `json:"directory"`
+			} `json:"location"`
+			Data []struct {
+				ID    string `json:"id"`
+				State struct {
+					Status string `json:"status"`
+				} `json:"state"`
+			} `json:"data"`
+		}
+		if err := client.call(ctx, "GET", path, nil, &inventory); err != nil {
+			return fmt.Errorf("read OpenCode Sessionbus plugin status: %w", err)
+		}
+		if inventory.Location.Directory != h.cwd {
+			return errors.New("OpenCode plugin inventory returned a different location")
+		}
+		for _, plugin := range inventory.Data {
+			if plugin.ID != "sessionbus" {
+				continue
+			}
+			switch plugin.State.Status {
+			case "active":
+				return nil
+			case "failed":
+				return errors.New("OpenCode Sessionbus plugin failed to activate")
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("wait for OpenCode Sessionbus plugin to activate: %w", context.Cause(ctx))
+		case <-ticker.C:
+		}
+	}
+}
+
 // bind lets the session's Sessionbus tool reach the lane's endpoint through
 // the plugin instance of the session's directory.
 func (h *serviceHost) bind(ctx context.Context, client *nativeClient, session, tools string) error {
