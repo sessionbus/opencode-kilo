@@ -147,6 +147,7 @@ Evidence: RESULTS-S4-KILO.md (A8b); RESULTS-I1-C.md (OpenCode).
 ## 10. Other recorded observations
 
 - **Kilo lane with an invalid model:** the Run ends `unavailable` with reason "Kilo POST /session/…/message returned HTTP 500" instead of native's model error. It reports no fabricated success. Evidence: RESULTS-S4-LANES.md (A4).
+  - **Kilo 7.11.3 on Linux:** an invalid selector was accepted at Open. Native Kilo logged the exact selector as `Model not found`, the lane retired, and `wait` returned `unknown_session` before a result could be collected. An independent native HTTP probe with the same invalid selector returned 500, recorded the user input and kept serving. The control confirms the native error without recovering the retired lane's result.
 - **OpenCode, the same session opened twice:**
   - a second `opencode-peer -s <session> -n <name>` reuses the shared service's Sessionbus peer, so it does not supersede;
   - its `-n` renames the shared session on the bus and in native.
